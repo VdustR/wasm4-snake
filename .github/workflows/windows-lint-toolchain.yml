@@ -1,0 +1,46 @@
+name: Windows lint toolchain
+
+on:
+  pull_request:
+    paths:
+      - 'web/package.json'
+      - 'web/pnpm-lock.yaml'
+      - '.github/workflows/windows-lint-toolchain.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: corepack pnpm install --frozen-lockfile
+      - name: Check Windows command lookup through ESLint's dependency
+        shell: pwsh
+        run: |
+          @'
+          const assert = require('node:assert/strict');
+          const { createRequire } = require('node:module');
+          const fromEslint = createRequire(require.resolve('eslint'));
+          const spawn = fromEslint('cross-spawn');
+          const installed = fromEslint('cross-spawn/package.json').version;
+          console.log('Windows cross-spawn version:', installed);
+          assert.equal(process.platform, 'win32');
+          const npm = spawn.sync('npm.cmd', ['--version'], { encoding: 'utf8' });
+          assert.ifError(npm.error);
+          assert.equal(npm.status, 0, npm.stderr);
+          assert.match(npm.stdout.trim(), /^\d+\.\d+\.\d+$/);
+          const missing = spawn.sync('wasm4-snake-missing-command', []);
+          assert.equal(missing.error?.code, 'ENOENT');
+          '@ | node -
+          exit $LASTEXITCODE
+      - run: corepack pnpm lint
